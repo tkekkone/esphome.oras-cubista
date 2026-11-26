@@ -1,0 +1,312 @@
+esp32_ble:
+  connection_timeout: 10s
+
+esp32_ble_tracker:
+  scan_parameters:
+    continuous: false
+
+ble_client:
+  - id: oras_faucet
+    mac_address: EA:A1:A8:0D:47:DB
+    auto_connect: false
+
+sensor:
+  - platform: template
+    name: Faucet Battery Voltage
+    id: oras_battery_voltage
+    unit_of_measurement: V
+    device_class: voltage
+    state_class: measurement
+    accuracy_decimals: 2
+    update_interval: never
+  - platform: template
+    name: Faucet Battery Percentage
+    id: oras_battery_percentage
+    unit_of_measurement: "%"
+    device_class: battery
+    state_class: measurement
+    accuracy_decimals: 0
+    update_interval: never
+  - platform: template
+    name: Faucet Time Since Last Open
+    id: oras_time_since_last_open_candidate
+    unit_of_measurement: s
+    state_class: measurement
+    accuracy_decimals: 0
+    update_interval: never
+  - platform: template
+    name: Faucet Time From Last Reset
+    id: oras_time_from_last_reset_candidate
+    unit_of_measurement: h
+    state_class: measurement
+    accuracy_decimals: 1
+    update_interval: never
+  - platform: template
+    name: Faucet Open Count
+    id: oras_open_count_candidate
+    unit_of_measurement: opens
+    state_class: total_increasing
+    accuracy_decimals: 0
+    update_interval: never
+  - platform: template
+    name: Faucet Fine Consumption
+    id: oras_fine_consumption_candidate
+    unit_of_measurement: L
+    accuracy_decimals: 2
+    update_interval: never
+  - platform: template
+    name: Faucet Consumption
+    id: oras_consumption_candidate
+    unit_of_measurement: L
+    accuracy_decimals: 0
+    update_interval: never
+  - platform: template
+    name: Faucet Trip Open Count
+    id: oras_trip_open_count_candidate
+    unit_of_measurement: opens
+    state_class: total_increasing
+    accuracy_decimals: 0
+    update_interval: never
+  - platform: template
+    name: Faucet Trip Consumption
+    id: oras_trip_consumption_candidate
+    unit_of_measurement: L
+    accuracy_decimals: 0
+    update_interval: never
+  - platform: template
+    name: Faucet Time From Last Counter Reset
+    id: oras_time_from_counter_reset_candidate
+    unit_of_measurement: h
+    state_class: measurement
+    accuracy_decimals: 1
+    update_interval: never
+  - platform: ble_client
+    type: characteristic
+    name: Faucet Battery Statistics Raw
+    id: oras_read_battery_statistics
+    ble_client_id: oras_faucet
+    service_uuid: 2be32db1-5f6b-4cbd-8803-38d6dfb16490
+    characteristic_uuid: 2be32db1-5f6b-4cbd-8843-8d6dfb164900
+    update_interval: never
+    internal: true
+    lambda: |-
+      if (x.size() < 8) {
+        ESP_LOGW("oras_ble", "Battery statistics response too short: %u bytes", static_cast<unsigned>(x.size()));
+        id(oras_battery_voltage).publish_state(NAN);
+        id(oras_battery_percentage).publish_state(NAN);
+        return NAN;
+      }
+      const uint16_t voltage_raw = static_cast<uint16_t>(x[4]) |
+          (static_cast<uint16_t>(x[5]) << 8);
+      const uint16_t battery_percent = static_cast<uint16_t>(x[6]) |
+          (static_cast<uint16_t>(x[7]) << 8);
+      id(oras_battery_voltage).publish_state(voltage_raw / 100.0f);
+      id(oras_battery_percentage).publish_state(battery_percent);
+      return 0.0f;
+  - platform: ble_client
+    type: characteristic
+    name: Faucet Time Statistics Raw
+    id: oras_read_time_statistics
+    ble_client_id: oras_faucet
+    service_uuid: 2be32db1-5f6b-4cbd-8803-38d6dfb16490
+    characteristic_uuid: 2be32db1-5f6b-4cbd-8853-8d6dfb164900
+    update_interval: never
+    internal: true
+    lambda: |-
+      if (x.size() < 16) {
+        ESP_LOGW("oras_ble", "Time statistics response too short: %u bytes", static_cast<unsigned>(x.size()));
+        id(oras_time_since_last_open_candidate).publish_state(NAN);
+        id(oras_time_from_last_reset_candidate).publish_state(NAN);
+        return NAN;
+      }
+      const uint16_t last_open_seconds = static_cast<uint16_t>(x[4]) |
+          (static_cast<uint16_t>(x[5]) << 8);
+      const uint32_t reset_seconds = static_cast<uint32_t>(x[12]) |
+          (static_cast<uint32_t>(x[13]) << 8) |
+          (static_cast<uint32_t>(x[14]) << 16) |
+          (static_cast<uint32_t>(x[15]) << 24);
+      id(oras_time_since_last_open_candidate).publish_state(last_open_seconds);
+      id(oras_time_from_last_reset_candidate).publish_state(reset_seconds / 3600.0f);
+      return 0.0f;
+  - platform: ble_client
+    type: characteristic
+    name: Faucet Open and Fine Consumption Statistics Raw
+    id: oras_read_open_and_fine_consumption_statistics
+    ble_client_id: oras_faucet
+    service_uuid: 2be32db1-5f6b-4cbd-8803-38d6dfb16490
+    characteristic_uuid: 2be32db1-5f6b-4cbd-8863-8d6dfb164900
+    update_interval: never
+    internal: true
+    lambda: |-
+      if (x.size() < 12) {
+        ESP_LOGW("oras_ble", "Open statistics response too short: %u bytes", static_cast<unsigned>(x.size()));
+        id(oras_open_count_candidate).publish_state(NAN);
+        id(oras_fine_consumption_candidate).publish_state(NAN);
+        return NAN;
+      }
+      const uint32_t open_count = static_cast<uint32_t>(x[0]) |
+          (static_cast<uint32_t>(x[1]) << 8) |
+          (static_cast<uint32_t>(x[2]) << 16) |
+          (static_cast<uint32_t>(x[3]) << 24);
+      const uint32_t fine_consumption = static_cast<uint32_t>(x[8]) |
+          (static_cast<uint32_t>(x[9]) << 8) |
+          (static_cast<uint32_t>(x[10]) << 16) |
+          (static_cast<uint32_t>(x[11]) << 24);
+      id(oras_open_count_candidate).publish_state(open_count);
+      id(oras_fine_consumption_candidate).publish_state(fine_consumption / 100.0f);
+      return 0.0f;
+  - platform: ble_client
+    type: characteristic
+    name: Faucet Consumption and Trip Statistics Raw
+    id: oras_read_consumption_and_trip_statistics
+    ble_client_id: oras_faucet
+    service_uuid: 2be32db1-5f6b-4cbd-8803-38d6dfb16490
+    characteristic_uuid: 2be32db1-5f6b-4cbd-8873-8d6dfb164900
+    update_interval: never
+    internal: true
+    lambda: |-
+      if (x.size() < 8) {
+        ESP_LOGW("oras_ble", "Consumption statistics response too short: %u bytes", static_cast<unsigned>(x.size()));
+        id(oras_consumption_candidate).publish_state(NAN);
+        id(oras_trip_open_count_candidate).publish_state(NAN);
+        return NAN;
+      }
+      const uint32_t consumption = static_cast<uint32_t>(x[0]) |
+          (static_cast<uint32_t>(x[1]) << 8) |
+          (static_cast<uint32_t>(x[2]) << 16) |
+          (static_cast<uint32_t>(x[3]) << 24);
+      const uint32_t trip_open_count = static_cast<uint32_t>(x[4]) |
+          (static_cast<uint32_t>(x[5]) << 8) |
+          (static_cast<uint32_t>(x[6]) << 16) |
+          (static_cast<uint32_t>(x[7]) << 24);
+      id(oras_consumption_candidate).publish_state(consumption);
+      id(oras_trip_open_count_candidate).publish_state(trip_open_count);
+      return 0.0f;
+  - platform: ble_client
+    type: characteristic
+    name: Faucet Counter Reset Statistics Raw
+    id: oras_read_counter_reset_statistics
+    ble_client_id: oras_faucet
+    service_uuid: 2be32db1-5f6b-4cbd-8803-38d6dfb16490
+    characteristic_uuid: 2be32db1-5f6b-4cbd-8883-8d6dfb164900
+    update_interval: never
+    internal: true
+    lambda: |-
+      if (x.size() < 12) {
+        ESP_LOGW("oras_ble", "Counter reset statistics response too short: %u bytes", static_cast<unsigned>(x.size()));
+        id(oras_trip_consumption_candidate).publish_state(NAN);
+        id(oras_time_from_counter_reset_candidate).publish_state(NAN);
+        return NAN;
+      }
+      const uint32_t trip_consumption = static_cast<uint32_t>(x[4]) |
+          (static_cast<uint32_t>(x[5]) << 8) |
+          (static_cast<uint32_t>(x[6]) << 16) |
+          (static_cast<uint32_t>(x[7]) << 24);
+      const uint32_t counter_reset_seconds = static_cast<uint32_t>(x[8]) |
+          (static_cast<uint32_t>(x[9]) << 8) |
+          (static_cast<uint32_t>(x[10]) << 16) |
+          (static_cast<uint32_t>(x[11]) << 24);
+      id(oras_trip_consumption_candidate).publish_state(trip_consumption);
+      id(oras_time_from_counter_reset_candidate).publish_state(counter_reset_seconds / 3600.0f);
+      return 0.0f;
+
+globals:
+  - id: oras_active_command
+    type: uint8_t
+    restore_value: false
+    initial_value: '0'
+
+switch:
+  - platform: template
+    id: oras_keep_connected
+    name: Faucet Keep Connected
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    turn_on_action:
+      - script.execute: oras_request_connection
+    turn_off_action:
+      - if:
+          condition:
+            not:
+              script.is_running: oras_command
+          then:
+            - lambda: id(oras_faucet).disconnect();
+
+binary_sensor:
+  - platform: template
+    name: Faucet BLE Connected
+    device_class: connectivity
+    lambda: return id(oras_faucet).connected();
+
+interval:
+  - interval: 5s
+    then:
+      - if:
+          condition:
+            or:
+              - switch.is_on: oras_keep_connected
+              - script.is_running: oras_command
+          then:
+            - script.execute: oras_request_connection
+
+script:
+  - id: oras_request_connection
+    mode: single
+    then:
+      - lambda: |-
+          if (id(oras_faucet).state() == esphome::esp32_ble_tracker::ClientState::IDLE) {
+            id(oras_faucet).set_remote_addr_type(BLE_ADDR_TYPE_RANDOM);
+            id(oras_faucet).connect();
+          }
+
+  - id: oras_command
+    mode: restart
+    parameters:
+      command: uint8_t
+    then:
+      - lambda: id(oras_active_command) = command;
+      - script.execute: oras_request_connection
+      - wait_until:
+          condition:
+            lambda: return id(oras_faucet).connected();
+          timeout: 30s
+      - if:
+          condition:
+            lambda: return id(oras_faucet).connected();
+          then:
+            - ble_client.ble_write:
+                id: oras_faucet
+                service_uuid: 2be32db1-5f6b-5bd8-8033-8d6dfb164900
+                characteristic_uuid: 2be32db1-5f6b-5bd8-8a38-d6dfb1649000
+                value: !lambda return {command};
+          else:
+            - logger.log:
+                level: ERROR
+                format: "Faucet command timed out waiting for a BLE connection"
+      - if:
+          condition:
+            switch.is_off: oras_keep_connected
+          then:
+            - lambda: id(oras_faucet).disconnect();
+
+button:
+  - platform: template
+    name: Faucet Open
+    on_press:
+      - if:
+          condition:
+            and:
+              - script.is_running: oras_command
+              - lambda: return id(oras_active_command) == 0x62;
+          then:
+            - logger.log: "Faucet Open already in progress; ignoring duplicate press"
+          else:
+            - script.execute:
+                id: oras_command
+                command: 0x62
+  - platform: template
+    name: Faucet Close
+    on_press:
+      - script.execute:
+          id: oras_command
+          command: 0x84

@@ -1,0 +1,52 @@
+esp32_ble_tracker:
+  scan_parameters:
+    continuous: false
+
+ble_client:
+  - id: oras_faucet
+    mac_address: EA:A1:A8:0D:47:DB
+    auto_connect: false
+
+globals:
+  - id: oras_active_command
+    type: uint8_t
+    restore_value: false
+    initial_value: '0'
+
+script:
+  - id: oras_command
+    mode: restart
+    parameters:
+      command: uint8_t
+    then:
+      - lambda: id(oras_active_command) = command;
+      - lambda: id(oras_faucet).set_remote_addr_type(BLE_ADDR_TYPE_RANDOM);
+      - ble_client.connect: oras_faucet
+      - ble_client.ble_write:
+          id: oras_faucet
+          service_uuid: 2be32db1-5f6b-5bd8-8033-8d6dfb164900
+          characteristic_uuid: 2be32db1-5f6b-5bd8-8a38-d6dfb1649000
+          value: !lambda return {command};
+      - ble_client.disconnect: oras_faucet
+
+button:
+  - platform: template
+    name: Faucet Open
+    on_press:
+      - if:
+          condition:
+            and:
+              - script.is_running: oras_command
+              - lambda: return id(oras_active_command) == 0x62;
+          then:
+            - logger.log: "Faucet Open already in progress; ignoring duplicate press"
+          else:
+            - script.execute:
+                id: oras_command
+                command: 0x62
+  - platform: template
+    name: Faucet Close
+    on_press:
+      - script.execute:
+          id: oras_command
+          command: 0x84
